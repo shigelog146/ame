@@ -363,9 +363,40 @@ dialog::backdrop {
   color: #fff;
 }
 
+.chart-scroll-hint {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+/* 横スクロール枠：中のグラフ(.chart-wrap)をJSで横に伸ばす */
+.chart-frame {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.chart-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 縦軸の固定表示（スクロールしても左右に残る）。タッチ操作は下のグラフに通す */
+.axis-overlay {
+  position: absolute;
+  top: 0;
+  background: var(--surface);
+  pointer-events: none;
+  z-index: 2;
+}
+
 .chart-wrap {
   position: relative;
-  height: 280px;
+  height: 320px;
+  min-width: 100%;
 }
 
 .prediction-summary {

@@ -77,8 +77,15 @@
         <button class="range-btn" data-hours="4320">半年</button>
         <button class="range-btn" data-hours="8760">1年</button>
       </div>
-      <div class="chart-wrap">
-        <canvas id="historyChart"></canvas>
+      <div class="chart-scroll-hint">← 左右にスクロールして細かく見られます →</div>
+      <div class="chart-frame">
+        <div class="chart-scroll" id="chartScroll">
+          <div class="chart-wrap" id="chartInner">
+            <canvas id="historyChart"></canvas>
+          </div>
+        </div>
+        <canvas class="axis-overlay" id="axisLeft" style="left:0;display:none;"></canvas>
+        <canvas class="axis-overlay" id="axisRight" style="right:0;display:none;"></canvas>
       </div>
       <div id="predictionSummary" class="prediction-summary"></div>
       <div id="chartLoading" class="loading" style="display:none;">読み込み中...</div>
@@ -416,6 +423,10 @@
     const chartDialogTitle = document.getElementById("chartDialogTitle");
     const chartLoading = document.getElementById("chartLoading");
     const historyCanvas = document.getElementById("historyChart");
+    const chartScroll = document.getElementById("chartScroll");
+    const chartInner = document.getElementById("chartInner");
+    const axisLeft = document.getElementById("axisLeft");
+    const axisRight = document.getElementById("axisRight");
     const predictionSummary = document.getElementById("predictionSummary");
     const rangeButtons = document.querySelectorAll(".range-btn");
 
@@ -427,7 +438,56 @@
       { key: "overflow_level", label: "氾濫発生水位", color: "#7a1f1a" },
     ];
 
+    // データ点数に応じてグラフ本体を横に伸ばす（枠より狭くはしない）。
+    // 返り値のX軸目盛り数は、伸ばした幅に合わせて増やす（約90pxに1本）。
+    function applyChartWidth(pointCount) {
+      const viewW = chartScroll.clientWidth || 320;
+      const width = Math.min(Math.max(pointCount * 6, viewW), 3200);
+      chartInner.style.width = width + "px";
+      return Math.max(8, Math.floor(width / 90));
+    }
+
+    // 最新のデータ（右端）が見える位置までスクロールする
+    function scrollChartToLatest() {
+      chartScroll.scrollLeft = chartScroll.scrollWidth;
+    }
+
+    // 縦軸（Y軸）の部分だけを別キャンバスに複製し、横スクロールしても左右に固定表示する。
+    // 左軸=チャート左端〜chartArea.left、右軸(雨量の累計など)=chartArea.right〜右端。
+    function copyAxisStrip(chart, overlay, sx, sw, sh) {
+      const dpr = chart.currentDevicePixelRatio || window.devicePixelRatio || 1;
+      if (sw < 6 || sh < 1) {
+        overlay.style.display = "none";
+        return;
+      }
+      overlay.width = Math.round(sw * dpr);
+      overlay.height = Math.round(sh * dpr);
+      overlay.style.width = sw + "px";
+      overlay.style.height = sh + "px";
+      overlay.style.display = "block";
+      const ctx = overlay.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, overlay.width, overlay.height);
+      ctx.drawImage(chart.canvas, Math.round(sx * dpr), 0, overlay.width, overlay.height, 0, 0, overlay.width, overlay.height);
+    }
+
+    const fixedAxesPlugin = {
+      id: "fixedAxes",
+      afterDraw(chart) {
+        const a = chart.chartArea;
+        if (!a) return;
+        // 下端は目盛り数字「0」のはみ出し分だけ含め、X軸の日時ラベルは含めない
+        const stripH = Math.min(chart.height, a.bottom + 5);
+        copyAxisStrip(chart, axisLeft, 0, a.left, stripH);
+        const rightW = chart.width - a.right;
+        // 右軸が無いグラフ（水位）では余白がわずかなので非表示
+        copyAxisStrip(chart, axisRight, a.right, rightW >= 24 ? rightW : 0, stripH);
+      },
+    };
+
     function destroyChart() {
+      axisLeft.style.display = "none";
+      axisRight.style.display = "none";
       if (currentChart) {
         currentChart.destroy();
         currentChart = null;
@@ -514,16 +574,19 @@
         });
       }
 
+      const tickLimit = applyChartWidth(labels.length);
       destroyChart();
       currentChart = new Chart(historyCanvas, {
+        plugins: [fixedAxesPlugin],
         type: "line",
         data: { labels, datasets },
         options: {
           responsive: true,
+          maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
           scales: {
-            x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } },
+            x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: {
               title: { display: true, text: "水位 (m)" },
               suggestedMin: 0,
@@ -608,15 +671,19 @@
         });
       }
 
+      const tickLimit = applyChartWidth(combinedLabels.length);
       destroyChart();
       currentChart = new Chart(historyCanvas, {
+        plugins: [fixedAxesPlugin],
         type: "line",
         data: { labels: combinedLabels, datasets },
         options: {
           responsive: true,
+          maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
           scales: {
+            x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: {
               title: { display: true, text: "水位 (m)" },
               suggestedMin: 0,
@@ -668,8 +735,10 @@
 
       const bucketLabel = bucketMinutesFor(hours) === 60 ? "1時間" : (bucketMinutesFor(hours) === 360 ? "6時間" : "1日");
 
+      const tickLimit = applyChartWidth(labels.length);
       destroyChart();
       currentChart = new Chart(historyCanvas, {
+        plugins: [fixedAxesPlugin],
         data: {
           labels,
           datasets: [
@@ -693,10 +762,11 @@
         },
         options: {
           responsive: true,
+          maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
           scales: {
-            x: { ticks: { maxTicksLimit: 8, maxRotation: 0 } },
+            x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: { position: "left", title: { display: true, text: `${bucketLabel}雨量 (mm)` }, beginAtZero: true },
             y1: { position: "right", title: { display: true, text: "累計 (mm)" }, beginAtZero: true, grid: { drawOnChartArea: false } },
           },
@@ -712,8 +782,10 @@
       const rows = await fetchRainHistory(station.id, hours);
       const labels = rows.map((r) => chartLabel(r.observed_at));
 
+      const tickLimit = applyChartWidth(labels.length);
       destroyChart();
       currentChart = new Chart(historyCanvas, {
+        plugins: [fixedAxesPlugin],
         data: {
           labels,
           datasets: [
@@ -737,9 +809,11 @@
         },
         options: {
           responsive: true,
+          maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
           scales: {
+            x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: { position: "left", title: { display: true, text: "10分雨量 (mm)" }, beginAtZero: true },
             y1: { position: "right", title: { display: true, text: "累計 (mm)" }, beginAtZero: true, grid: { drawOnChartArea: false } },
           },
@@ -765,6 +839,8 @@
         }
         chartLoading.style.display = "none";
         historyCanvas.style.display = "block";
+        if (currentChart) currentChart.resize();
+        scrollChartToLatest();
       } catch (e) {
         console.error(e);
         chartLoading.textContent = "グラフの取得に失敗しました";
