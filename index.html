@@ -494,6 +494,44 @@
       }
     }
 
+    // 吹き出し(ツールチップ)を、触った点の真上ではなく「横」に出して、押さえた点が隠れないようにする。
+    // 横スクロール中でも「画面に見えている範囲(固定した縦軸を除く)」に収まる位置を選ぶ。
+    //  1) 点の右側に収まるなら右  2) 左側に収まるなら左
+    //  3) どちらも狭いとき(画面の中央付近を触ったとき)は、触った側と反対の上隅に寄せる
+    const TIP_OFFSET = 21; // caretPadding(16) + caretSize(5)
+    function decideTooltipPlacement(tooltip, active) {
+      const x = active[0].element.x;
+      const w = tooltip.width || 140;
+      const viewL = chartScroll.scrollLeft + (axisLeft.style.display !== "none" ? axisLeft.offsetWidth : 0);
+      const viewR = chartScroll.scrollLeft + chartScroll.clientWidth - (axisRight.style.display !== "none" ? axisRight.offsetWidth : 0);
+      const need = w + TIP_OFFSET + 6;
+      if (viewR - x >= need) return { mode: "right" };
+      if (x - viewL >= need) return { mode: "left" };
+      const boxLeft = x - viewL < viewR - x ? viewR - w - 6 : viewL + 6;
+      return { mode: "corner", anchorX: boxLeft - TIP_OFFSET };
+    }
+
+    Chart.Tooltip.positioners.smart = function (items, eventPosition) {
+      const pos = Chart.Tooltip.positioners.average.call(this, items, eventPosition);
+      if (!pos || !items.length) return pos;
+      const p = decideTooltipPlacement(this, items);
+      if (p.mode !== "corner") return pos;
+      const area = this.chart.chartArea;
+      return { x: p.anchorX, y: area.top + (this.height || 80) / 2 + 6 };
+    };
+
+    const tooltipPlacement = {
+      position: "smart",
+      caretPadding: 16,
+      yAlign: "center",
+      xAlign(ctx) {
+        const act = ctx.tooltip && ctx.tooltip._active;
+        if (!act || !act.length) return "left";
+        const p = decideTooltipPlacement(ctx.tooltip, act);
+        return p.mode === "left" ? "right" : "left";
+      },
+    };
+
     const fixedAxesPlugin = {
       id: "fixedAxes",
       afterUpdate(chart) {
@@ -611,7 +649,8 @@
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false } },
+          elements: { point: { hoverRadius: 6, hoverBorderWidth: 3 } },
+          plugins: { legend: { display: false }, tooltip: tooltipPlacement },
           scales: {
             x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: {
@@ -708,7 +747,8 @@
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false } },
+          elements: { point: { hoverRadius: 6, hoverBorderWidth: 3 } },
+          plugins: { legend: { display: false }, tooltip: tooltipPlacement },
           scales: {
             x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: {
@@ -791,7 +831,8 @@
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false } },
+          elements: { point: { hoverRadius: 6, hoverBorderWidth: 3 } },
+          plugins: { legend: { display: false }, tooltip: tooltipPlacement },
           scales: {
             x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: { position: "left", title: { display: true, text: `${bucketLabel}雨量 (mm)` }, beginAtZero: true },
@@ -838,7 +879,8 @@
           responsive: true,
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false } },
+          elements: { point: { hoverRadius: 6, hoverBorderWidth: 3 } },
+          plugins: { legend: { display: false }, tooltip: tooltipPlacement },
           scales: {
             x: { ticks: { maxTicksLimit: tickLimit, maxRotation: 0 } },
             y: { position: "left", title: { display: true, text: "10分雨量 (mm)" }, beginAtZero: true },
